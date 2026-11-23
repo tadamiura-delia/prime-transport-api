@@ -17,7 +17,8 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * Toutes les routes exigent un JWT émis par Keycloak, sauf la santé et la documentation
- * de l'API. Les routes {@code /api/me/**} exigent en plus le rôle {@code user}.
+ * de l'API. Les routes {@code /api/admin/**} exigent en plus le rôle {@code admin}. Les
+ * routes {@code /api/me/**} exigent en plus le rôle {@code user}.
  */
 @Configuration
 public class SecurityConfig {
@@ -31,6 +32,8 @@ public class SecurityConfig {
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers("/actuator/health", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**")
 				.permitAll()
+				.requestMatchers("/api/admin/**")
+				.hasRole("admin")
 				.requestMatchers("/api/me/**")
 				.hasRole("user")
 				.anyRequest()
