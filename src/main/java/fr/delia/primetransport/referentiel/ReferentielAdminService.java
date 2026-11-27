@@ -13,8 +13,12 @@ public class ReferentielAdminService {
 
 	private final LieuTravailRepository lieuTravailRepository;
 
-	public ReferentielAdminService(LieuTravailRepository lieuTravailRepository) {
+	private final MoyenTransportRepository moyenTransportRepository;
+
+	public ReferentielAdminService(LieuTravailRepository lieuTravailRepository,
+			MoyenTransportRepository moyenTransportRepository) {
 		this.lieuTravailRepository = lieuTravailRepository;
+		this.moyenTransportRepository = moyenTransportRepository;
 	}
 
 	/**
@@ -60,6 +64,45 @@ public class ReferentielAdminService {
 
 		lieuTravailRepository.delete(lieu);
 		lieuTravailRepository.flush();
+	}
+
+	/**
+	 * Crée un moyen de transport.
+	 * @throws ConflitException si un moyen de transport porte déjà ce code.
+	 */
+	public MoyenTransportDto creerMoyenTransport(MoyenTransportCreationRequest request) {
+		if (moyenTransportRepository.existsById(request.code())) {
+			throw new ConflitException("Un moyen de transport existe déjà avec ce code : " + request.code());
+		}
+		MoyenTransport moyenTransport = new MoyenTransport(request.code(), request.libelle(), request.ordre());
+		return MoyenTransportDto.from(moyenTransportRepository.save(moyenTransport));
+	}
+
+	/**
+	 * Modifie un moyen de transport.
+	 * @throws RessourceIntrouvableException si un code est inconnu.
+	 */
+	public MoyenTransportDto modifierMoyenTransport(String moyenTransportCode,
+			MoyenTransportModificationRequest request) {
+		MoyenTransport moyenTransport = moyenTransportRepository.findById(moyenTransportCode)
+			.orElseThrow(() -> new RessourceIntrouvableException("Moyen de transport inconnu : " + moyenTransportCode));
+
+		moyenTransport.setLibelle(request.libelle());
+		moyenTransport.setOrdre(request.ordre());
+
+		return MoyenTransportDto.from(moyenTransport);
+	}
+
+	/**
+	 * Supprime un moyen de transport.
+	 * @throws RessourceIntrouvableException si le moyen de transport est inconnu.
+	 */
+	public void supprimerMoyenTransport(String codeMoyenTransport) {
+		MoyenTransport moyenTransport = moyenTransportRepository.findById(codeMoyenTransport)
+			.orElseThrow(() -> new RessourceIntrouvableException("Moyen de transport inconnu : " + codeMoyenTransport));
+
+		moyenTransportRepository.delete(moyenTransport);
+		moyenTransportRepository.flush();
 	}
 
 }
