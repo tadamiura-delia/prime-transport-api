@@ -41,8 +41,8 @@ puis mise en cache).
 | Élément | Rôle | État |
 | --- | --- | --- |
 | Front Angular | Interface utilisateur (dépôt `tuto_angular_dsfr`) | Existant, pas encore branché sur l'API |
-| API Spring Boot | Expose la configuration en REST et applique les règles métier | Étapes 1 à 3 faites |
-| PostgreSQL | Stocke référentiels et configuration ; schéma géré par Flyway | Étapes 1 à 3 faites |
+| API Spring Boot | Expose la configuration en REST et applique les règles métier | Étapes 1 à 4 faites |
+| PostgreSQL | Stocke référentiels et configuration ; schéma géré par Flyway | Étapes 1 à 4 faites |
 | Keycloak | Authentification, rôles `user` et `admin` ; realm importé depuis `keycloak/realm-export.json` | Étape 3 faite |
 
 ## Découpage du code
@@ -55,12 +55,18 @@ flowchart TB
     subgraph referentiel["package referentiel"]
         direction TB
         rc["ReferentielController<br/>GET /api/referentiels/*"]
-        rs["ReferentielService"]
+        rs["ReferentielService<br/>(lecture seule)"]
+        ra["LieuTravailAdminController<br/>/api/admin/lieux<br/>MoyenTransportAdminController<br/>/api/admin/transports"]
+        ras["ReferentielAdminService<br/>(création, modification, suppression)"]
+        rin["LieuTravail…Request, MoyenTransport…Request<br/>(records validés)"]
         rr["LieuTravailRepository<br/>MoyenTransportRepository"]
         re["LieuTravail, MoyenTransport<br/>(entités JPA)"]
         rd["LieuTravailDto, MoyenTransportDto<br/>(records JSON)"]
         rc --> rs --> rr --> re
+        ra --> ras --> rr
+        rin -- "reçu par" --> ra
         rs -- "convertit en" --> rd
+        ras -- "convertit en" --> rd
     end
 
     subgraph configuration["package configuration"]
@@ -81,28 +87,71 @@ flowchart TB
     subgraph config["package config"]
         sec["SecurityConfig<br/>(JWT Keycloak, rôles du realm)"]
     end
+
+    subgraph common["package common"]
+        geh["GlobalExceptionHandler<br/>(exceptions → ProblemDetail)"]
+        exc["RessourceIntrouvableException (404)<br/>RequeteInvalideException (400)<br/>ConflitException (409)"]
+        exc -- "traduites par" --> geh
+    end
 ```
+
+`configuration` dépend de `referentiel` (ses services retrouvent lieux et transports),
+jamais l'inverse. C'est pourquoi la suppression d'un lieu ou d'un transport encore
+utilisé n'est pas vérifiée par `referentiel` : c'est la base qui la refuse (clé étrangère),
+et `GlobalExceptionHandler` traduit ce refus en 409.
 
 ## API
 
 Toutes les routes exigent un JWT valide (en-tête `Authorization: Bearer ...`),
 sinon **401**. Les routes `/api/me/...` concernent l'utilisateur connecté, identifié
-par le `sub` du jeton, et exigent le rôle `user`, sinon **403**.
+par le `sub` du jeton, et exigent le rôle `user`. Les routes `/api/admin/...` exigent
+le rôle `admin`. Un rôle manquant donne **403**.
 
 | Méthode | Route | Rôle | Effet | Réponses |
 | --- | --- | --- | --- | --- |
-| GET | `/api/referentiels/lieux` | authentifié | Les 6 lieux, triés | 200 |
+| GET | `/api/referentiels/lieux` | authentifié | Les lieux, triés | 200 |
 | GET | `/api/referentiels/transports` | authentifié | Les transports, triés | 200 |
 | GET | `/api/me/distances` | `user` | Tous les lieux avec leur distance, 0 si jamais saisie | 200 |
-| PUT | `/api/me/distances/{lieuCode}` | `user` | Crée ou modifie la distance d'un lieu | 200, 400 si invalide |
+| PUT | `/api/me/distances/{lieuCode}` | `user` | Crée ou modifie la distance d'un lieu | 200, 400 si invalide, 404 si lieu inconnu |
 | GET | `/api/me/semaine-type` | `user` | Les 7 jours, du dimanche (0) au samedi (6) | 200, 404 si jamais enregistrée |
-| PUT | `/api/me/semaine-type` | `user` | Remplace la semaine ; samedi et dimanche forcés à `conges-ferie` sans transport | 200, 400 si invalide |
+| PUT | `/api/me/semaine-type` | `user` | Remplace la semaine ; samedi et dimanche forcés à `conges-ferie` sans transport | 200, 400 si invalide ou jour en double, 404 si lieu ou transport inconnu |
+| POST | `/api/admin/lieux` | `admin` | Crée un lieu | 201, 400 si invalide, 409 si le code existe |
+| PUT | `/api/admin/lieux/{code}` | `admin` | Modifie le libellé et l'ordre (le code ne change pas) | 200, 400, 404 |
+| DELETE | `/api/admin/lieux/{code}` | `admin` | Supprime un lieu | 204, 404, 409 si lieu système ou encore utilisé |
+| POST | `/api/admin/transports` | `admin` | Crée un transport | 201, 400 si invalide, 409 si le code existe |
+| PUT | `/api/admin/transports/{code}` | `admin` | Modifie le libellé et l'ordre (le code ne change pas) | 200, 400, 404 |
+| DELETE | `/api/admin/transports/{code}` | `admin` | Supprime un transport | 204, 404, 409 si encore utilisé |
 
 Restent ouvertes sans jeton : `/actuator/health` et la documentation Swagger
 (`/swagger-ui.html`, `/v3/api-docs`).
 
-Erreurs encore provisoires (traitées à l'étape 4) : un lieu ou un transport
-inexistant, et un jour présent deux fois, répondent 500.
+Un code de lieu ou de transport est fait de minuscules, de chiffres et de tirets
+(`agence-rennes`) : il sert dans les URL. Le libellé est libre.
+
+### Erreurs
+
+Toutes les erreurs suivent le format standard `ProblemDetail` (RFC 9457) : celles de
+validation (`spring.mvc.problemdetails.enabled`) comme les erreurs métier
+(`GlobalExceptionHandler`). Le front affiche `detail`.
+
+```json
+{
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Lieu de travail inconnu : agence-renne",
+  "instance": "/api/me/distances/agence-renne"
+}
+```
+
+| Statut | Origine |
+| --- | --- |
+| 400 | validation (`@Valid` sur un DTO d'entrée), ou `RequeteInvalideException` (ex. jour en double) |
+| 404 | `RessourceIntrouvableException` (lieu, transport inconnu) |
+| 409 | `ConflitException` (code déjà pris, lieu système), ou contrainte de la base violée (`DataIntegrityViolationException`, ex. suppression d'une donnée encore utilisée). Pour ce dernier cas, le message est générique : le détail SQL n'est jamais renvoyé au client. |
+
+Les exceptions héritent de `RuntimeException` : une exception levée dans une méthode
+`@Transactional` annule toutes ses écritures (une semaine type n'est jamais enregistrée
+à moitié).
 
 ## Sécurité
 
@@ -124,6 +173,10 @@ sequenceDiagram
   Elle en déduit la clé publique de Keycloak, et vérifie chaque jeton localement.
 - **Rôles** : `SecurityConfig` convertit `realm_access.roles` en rôles Spring
   (`user` → `ROLE_user`). Le rôle `admin` est composite : il inclut `user`.
+- **Règles d'accès** (`SecurityConfig`, lues dans l'ordre) : santé et Swagger ouverts,
+  `/api/admin/**` → `admin`, `/api/me/**` → `user`, tout le reste → authentifié.
+  La protection dépend de l'URL : une route d'administration hors de `/api/admin/`
+  ne serait pas protégée, d'où un test « alice → 403 » par controller d'administration.
 - **Utilisateur** : les controllers lisent le `sub` du jeton (`@AuthenticationPrincipal Jwt`)
   et le passent aux services comme `utilisateurId`. C'est un UUID stable, pas le nom de connexion.
 - **Sans état** : aucune session ni cookie côté API, d'où la protection CSRF désactivée.
@@ -150,6 +203,10 @@ Le realm n'est importé qu'au premier démarrage de Keycloak : une modification 
 Dans les tests, `jwt()` de `spring-security-test` simule un utilisateur sans appeler
 Keycloak. Il n'utilise pas la conversion des rôles : les rôles se donnent explicitement
 (`.authorities(new SimpleGrantedAuthority("ROLE_user"))`).
+
+Les tests d'administration ne touchent que leurs propres données (`agence-test`,
+`trottinette`) et les suppriment avant et après chaque test : les lieux et transports
+de la migration V1 servent aux autres classes de test.
 
 ## Base de données
 
