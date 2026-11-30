@@ -10,7 +10,7 @@ par le nettoyage automatique de Claude Code.
 | 2. Persistance | faite |
 | 3. Keycloak | faite |
 | 4. Admin | faite |
-| 5. Front Angular | à faire (voir la passation `~/.claude/plans/passation-etape-5.md`) |
+| 5. Front Angular | faite |
 
 L'état réel du backend est décrit dans `docs/architecture.md`, qui fait foi en cas d'écart
 avec ce plan (par exemple, le corps du `PUT` des distances est `{ distanceKm }`).
@@ -118,6 +118,30 @@ Toutes les routes exigent un JWT valide.
    - un proxy `proxy.conf.json` qui redirige `/api` vers `localhost:8080` ;
    - mise à jour des specs, et de `docs/documentation-fonctionnelle.md` : connexion, rôles,
      liste des lieux désormais modifiable par l'admin.
+
+### Étape 5 : ce qui a été fait en plus du plan
+
+Dans le dépôt `tuto_angular_dsfr`, l'étape 5 a été menée en sous-étapes : authentification,
+proxy, référentiels, configuration, rôles et administration, documentation.
+Quelques ajouts ou précisions par rapport au plan :
+
+- **Keycloak** : `keycloak-angular` en `login-required` (toute l'application exige une
+  connexion), PKCE S256, renouvellement automatique du jeton, intercepteur limité aux
+  URL `/api/...`.
+- **Toaster** : messages éphémères construits sur les alertes DSFR (le DSFR n'a pas de
+  toaster). Les erreurs restent jusqu'à fermeture, les succès disparaissent après 5 s.
+  Il affiche les erreurs de chargement et les retours d'enregistrement (`detail` des
+  `ProblemDetail`).
+- **Validations du front alignées sur l'API** : distance de 0 à 999,9 km, lieu obligatoire
+  du lundi au vendredi dans la semaine type, format des codes de référentiel.
+- **Moyen de transport « Autre »** : nouvelle règle métier. L'option vide devient « Autre »
+  (`null` côté API) et un trajet en « Autre » compte 0 km dans le calcul de la prime.
+- **Écran d'administration** : un composant réutilisé pour les lieux et les transports,
+  avec confirmation de suppression en modale DSFR. Après chaque modification, les
+  référentiels sont rechargés dans toute l'application.
+- **Limite assumée** : les référentiels sont chargés une fois par session. Une modification
+  par l'administrateur n'est vue des autres utilisateurs qu'au rechargement de la page,
+  ce qui suffit pour des données qui changent rarement.
 
 ## Vérification
 
