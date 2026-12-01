@@ -1,0 +1,98 @@
+# Environnement de recette : tout passe par https://${DOMAINE} (Caddy, dans l'image du front).
+#   /api/*  -> api       /auth/* -> keycloak       /* -> fichiers du front
+# Seuls les ports 80 et 443 sont publiés. Lancement : scripts/deploy-recette.sh
+
+# Nom de projet distinct du docker-compose.yml de dev : conteneurs et volumes séparés.
+name: prime-transport-recette
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env.recette}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?à définir dans .env.recette}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?à définir dans .env.recette}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Exécuté au premier démarrage uniquement (volume vide).
+      - ./docker/postgres/init-recette.sh:/docker-entrypoint-initdb.d/init-recette.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    # start : mode production (cache, contrôle du nom d'hôte). --import-realm : importe le realm s'il n'existe pas.
+    command: start --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER:?à définir dans .env.recette}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?à définir dans .env.recette}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      # URL publique de Keycloak : c'est elle qui apparaît dans le champ iss des jetons.
+      KC_HOSTNAME: https://${DOMAINE:?à définir dans .env.recette}/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      # HTTP entre Caddy et Keycloak : le HTTPS s'arrête à Caddy, qui transmet les en-têtes X-Forwarded-*.
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # Lues par le realm importé (placeholders ${...} de keycloak/recette/realm-export.json).
+      DOMAINE: ${DOMAINE}
+      RECETTE_ALICE_PASSWORD: ${RECETTE_ALICE_PASSWORD:?à définir dans .env.recette}
+      RECETTE_BOB_PASSWORD: ${RECETTE_BOB_PASSWORD:?à définir dans .env.recette}
+    volumes:
+      - ./keycloak/recette:/opt/keycloak/data/import:ro
+    healthcheck:
+      # Pas de curl dans l'image Keycloak : requête HTTP à la main sur le port de gestion (9000).
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/app
+      SPRING_DATASOURCE_USERNAME: app
+      SPRING_DATASOURCE_PASSWORD: ${APP_DB_PASSWORD}
+      # Valeur attendue du champ iss des jetons : l'URL publique de Keycloak.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://${DOMAINE}/auth/realms/prime-transport
+      # Clés de signature récupérées par le réseau Docker interne, sans repasser par Internet.
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/prime-transport/protocol/openid-connect/certs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  front:
+    build: ../tuto_angular_dsfr
+    environment:
+      DOMAINE: ${DOMAINE}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      # Certificats Let's Encrypt : à conserver, sinon Caddy en redemande un à chaque démarrage.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+      - keycloak
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
