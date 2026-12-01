@@ -11,6 +11,7 @@ par le nettoyage automatique de Claude Code.
 | 3. Keycloak | faite |
 | 4. Admin | faite |
 | 5. Front Angular | faite |
+| 6. Recette | faite |
 
 L'état réel du backend est décrit dans `docs/architecture.md`, qui fait foi en cas d'écart
 avec ce plan (par exemple, le corps du `PUT` des distances est `{ distanceKm }`).
@@ -142,6 +143,22 @@ Quelques ajouts ou précisions par rapport au plan :
 - **Limite assumée** : les référentiels sont chargés une fois par session. Une modification
   par l'administrateur n'est vue des autres utilisateurs qu'au rechargement de la page,
   ce qui suffit pour des données qui changent rarement.
+
+### Étape 6 : déploiement en recette
+
+Ajoutée après coup : déployer l'API et le front sur un serveur avec Docker, derrière un nom de
+domaine public. Le mode opératoire est dans le README (« Déployer en recette »).
+
+- **Une seule origine** `https://DOMAINE` : Caddy, dans l'image du front, sert les fichiers
+  Angular et redirige `/api` vers l'API et `/auth` vers Keycloak. Pas de CORS, et le HTTPS
+  qu'exige PKCE (`crypto.subtle`) est obtenu automatiquement.
+- **Aucun changement Java** : la configuration passe par des variables d'environnement. L'API
+  vérifie l'`iss` public des jetons, mais lit les clés de Keycloak par le réseau Docker interne
+  (`jwk-set-uri`).
+- **Front** : l'URL de Keycloak vient d'un fichier d'environnement. En recette, c'est `/auth`,
+  une URL relative : l'image ne dépend pas du domaine.
+- **Secrets** : uniquement dans `.env.recette` sur le serveur. Le realm de recette lit le domaine
+  et les mots de passe par des placeholders `${...}`.
 
 ## Vérification
 
