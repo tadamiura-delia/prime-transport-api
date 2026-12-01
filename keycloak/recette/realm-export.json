@@ -1,0 +1,80 @@
+{
+  "realm": "prime-transport",
+  "displayName": "Prime transport",
+  "enabled": true,
+  "sslRequired": "external",
+  "bruteForceProtected": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      {
+        "name": "user",
+        "description": "Gère sa propre configuration (distances, semaine type)."
+      },
+      {
+        "name": "admin",
+        "description": "Gère en plus les référentiels. Inclut le rôle user.",
+        "composite": true,
+        "composites": {
+          "realm": ["user"]
+        }
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "angular-front",
+      "name": "Front Angular",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "https://${DOMAINE}",
+      "redirectUris": ["https://${DOMAINE}/*"],
+      "webOrigins": ["https://${DOMAINE}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://${DOMAINE}/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Utilisatrice",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${RECETTE_ALICE_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["user"]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Administrateur",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${RECETTE_BOB_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["admin"]
+    }
+  ]
+}
