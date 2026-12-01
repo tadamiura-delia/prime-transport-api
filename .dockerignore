@@ -1,0 +1,9 @@
+# Ce qui n'a pas à être envoyé au build Docker.
+target/
+.git/
+.vscode/
+.idea/
+docs/
+keycloak/
+docker/
+.env*
